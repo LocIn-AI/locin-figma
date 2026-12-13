@@ -1,0 +1,14 @@
+{
+  "name": "LocIn",
+  "id": "locin-figma-dev",
+  "api": "1.0.0",
+  "main": "dist/code.js",
+  "ui": "dist/ui.html",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {
+    "allowedDomains": ["https://api.locin.dev"],
+    "devAllowedDomains": ["http://localhost:3000"],
+    "reasoning": "Sends the text of the selected layers to the LocIn API to store and translate them."
+  }
+}
