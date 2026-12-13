@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>/*__STYLE__*/</style>
+</head>
+<body>
+<main id="app">
+  <header class="top">
+    <span class="mark" aria-hidden="true">L</span>
+    <span class="brand">LocIn</span>
+    <span class="muted doc" id="doc-name"></span>
+  </header>
+
+  <section class="block" id="key-block">
+    <label class="label" for="api-key">API key</label>
+    <div class="row">
+      <input id="api-key" type="password" placeholder="lk_…" autocomplete="off" spellcheck="false" />
+      <button id="save-key" class="ghost">Save</button>
+    </div>
+    <p class="hint">Create one in LocIn under Settings → Developer with the scopes
+      <code>projects:read</code> <code>projects:write</code> <code>translate</code> <code>jobs:read</code>.
+      It is stored on this computer only.</p>
+    <details class="advanced">
+      <summary>API address</summary>
+      <input id="api-base" type="url" spellcheck="false" />
+      <p class="hint">Leave it at https://api.locin.dev. http://localhost:3000 works in development builds.</p>
+    </details>
+  </section>
+
+  <section class="block">
+    <div class="label-row">
+      <label class="label" for="project">Project</label>
+      <button id="reload-projects" class="link">Reload</button>
+    </div>
+    <select id="project" disabled><option>Save an API key first</option></select>
+  </section>
+
+  <section class="block">
+    <div class="label-row">
+      <span class="label">Source</span>
+      <span class="label">Translate to</span>
+    </div>
+    <div class="langs">
+      <select id="source" aria-label="Source language"></select>
+      <div id="targets" class="keycaps" role="group" aria-label="Target languages"></div>
+    </div>
+  </section>
+
+  <section class="block action">
+    <p id="selection" class="muted">Select one or more frames.</p>
+    <button id="localize" class="primary" disabled>Localize selection</button>
+    <p id="progress" class="progress" aria-live="polite"></p>
+  </section>
+
+  <section id="error" class="banner" role="alert" hidden>
+    <strong id="error-title"></strong>
+    <p id="error-detail"></p>
+  </section>
+
+  <ul id="notes" class="notes" hidden></ul>
+
+  <section id="results" class="results" hidden></section>
+</main>
+<script>/*__SCRIPT__*/</script>
+</body>
+</html>
