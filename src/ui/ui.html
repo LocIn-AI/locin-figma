@@ -50,6 +50,10 @@
   <section class="block action">
     <p id="selection" class="muted">Select one or more frames.</p>
     <button id="localize" class="primary" disabled>Localize selection</button>
+    <div class="row improve">
+      <input id="instruction" type="text" maxlength="500" placeholder="Optional: shorter, more formal…" aria-label="Instruction for Improve" />
+      <button id="improve" class="ghost" disabled title="Rewrites the translations of the selected localized layers">Improve</button>
+    </div>
     <p id="progress" class="progress" aria-live="polite"></p>
   </section>
 
