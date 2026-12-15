@@ -86,6 +86,8 @@ button:focus-visible, .keycap:focus-visible, summary:focus-visible { outline: 2p
 .keycap.static { display: inline-grid; place-items: center; cursor: default; color: var(--text); }
 
 .action #selection { margin: 0 0 8px; }
+.action .improve { margin-top: 8px; }
+.action .improve input { flex: 1; min-width: 0; }
 .progress { margin: 8px 0 0; min-height: 17px; color: var(--muted); font-family: var(--mono); font-size: 11px; }
 
 .banner {

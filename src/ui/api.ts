@@ -22,7 +22,8 @@ export function classifyError(status: number, message: string): ErrorKind {
   if (status === 401) return 'auth';
   if (status === 429) return 'rate';
   if (status === 402 || (status === 403 && /insufficient (tokens|credits)/i.test(message))) return 'credits';
-  if (status === 403 && /limit reached/i.test(message)) return 'limit';
+  // "… limit reached" for plan totals; "Free plan includes 20 improvements a day" for the daily improve cap.
+  if (status === 403 && /limit reached|free plan includes/i.test(message)) return 'limit';
   if (status === 403) return 'permission';
   return 'other';
 }
@@ -89,6 +90,22 @@ export interface BatchRequest {
   stringIds: number[];
   languages: string[];
   skipTranslated?: boolean;
+}
+
+export interface ImproveRequest {
+  projectId: number;
+  stringId: number;
+  language: string;
+  /** Free text, e.g. "shorter", "more formal"; at most 500 characters. */
+  instruction?: string;
+}
+
+export interface ImproveOutcome {
+  stringId: number;
+  language: string;
+  previous: string;
+  translation: string;
+  status: 'improved' | 'unchanged' | 'rejected';
 }
 
 /** The calls the translation pipeline needs; LocinApi implements them over HTTP. */
@@ -183,5 +200,10 @@ export class LocinApi implements LocinApiLike {
 
   getJob(jobId: string) {
     return this.request<Job>('GET', `/jobs/${encodeURIComponent(jobId)}`);
+  }
+
+  /** Rewrites one stored translation. 403 when a free plan is over its daily improve limit. */
+  improve(body: ImproveRequest) {
+    return this.request<ImproveOutcome>('POST', '/translate/improve', body);
   }
 }

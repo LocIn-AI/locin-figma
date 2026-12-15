@@ -10,6 +10,11 @@ Select one or more frames and pick the languages. The plugin then does five thin
 4. It makes one copy of each frame per language (`Checkout — de`) next to the original, and puts the translations into the copy.
 5. It checks each text layer. If a translation does not fit, the plugin makes the font smaller, by at most 10%. If the text still does not fit, the plugin marks the layer red and lists it.
 
+Two more things help with the result:
+
+- **Font fallback.** If a translation is in a script that the layer's font does not cover (Thai, Hindi, Hebrew, Arabic, Chinese, Japanese, Korean), the plugin moves the layer to the matching Noto Sans family, at the closest weight.
+- **Improve.** Select layers in a localized copy, type an optional instruction such as "shorter" or "more formal", and click **Improve**. LocIn rewrites the stored translations and the plugin puts the new text into the layers.
+
 ![Results: per language, how many layers fit, shrunk or do not fit](docs/results.png)
 
 *The results panel, rendered with sample data.*
@@ -41,6 +46,8 @@ Select one or more frames and pick the languages. The plugin then does five thin
 3. Select frames on the canvas and click **Localize selection**.
 4. Read the results. For each language, the list shows how many layers fit, how many were shrunk and how many do not fit. Click a row to select that layer on the canvas.
 
+5. To rewrite translations, select a localized copy or text layers in it, type an optional instruction (at most 500 characters) and click **Improve**. Only layers that have a translation stored in the selected LocIn project are changed. The free plan includes 20 improvements a day; when the limit is reached, the plugin stops, keeps what it already improved and shows LocIn's message. On a prepaid plan each improved translation costs one credit.
+
 You can run the plugin again on the same frames. It replaces the copies it made before. It only asks LocIn for translations that are new, changed or missing, so a second run of an unchanged frame costs no credits.
 
 ## How it works
@@ -56,6 +63,7 @@ All calls go to `https://api.locin.dev/api/v1` from the plugin window, with the 
 | Save the texts | `POST /projects/:id/strings/bulk` `{ sourceLanguage, strings: [{ key, text, context, fileName }] }`, in chunks of 500 | `projects:write` |
 | Translate | `POST /projects/:id/translate/batch` `{ stringIds, languages, skipTranslated? }` | `translate` |
 | Wait for the job | `GET /jobs/:jobId`, every 1.5 s until `completed` or `failed` | `jobs:read` |
+| Improve one translation | `POST /translate/improve` `{ projectId, stringId, language, instruction? }`, one call per layer | `translate` |
 
 The plugin compares the strings before and after it saves them, and starts at most two jobs:
 
@@ -84,15 +92,44 @@ The plugin measures the line count as the text's height divided by its line heig
 
 If a translation does not fit, the plugin tries these steps in order:
 
-1. **A shorter translation.** This step is skipped. The LocIn API has no per-string length limit yet: `POST /projects/:id/strings/:stringId/suggestion/ai` has no length parameter, and `maxLength` is a project-wide setting of the tone profile. The plugin tells you that it skipped this step.
+1. **A shorter translation.** This step is not automatic. The LocIn API has no per-string length limit yet. To get shorter text, select the layers in the copy, type "shorter" and click **Improve**.
 2. **A smaller font.** The plugin reduces the font size in steps of 0.5 px, to at most 10% below the original size. It keeps the largest size that fits.
 3. **Doesn't fit.** The plugin keeps the original size, gives the layer a red outline and a "does not fit" annotation, and lists the layer in the results.
 
 Other rules:
 
-- **Arabic:** the plugin changes left-aligned text to right-aligned. Centered and justified text keeps its alignment.
+- **Arabic and Hebrew:** the plugin changes left-aligned text to right-aligned. Centered and justified text keeps its alignment.
 - **Mixed fonts:** if a layer has more than one font or size, the copy uses the style of the first character for all of its text, and the plugin shows a warning.
 - **Missing fonts:** the plugin skips layers that use a font which is not installed, and shows a warning.
+
+### Font fallback
+
+Figma has no API that tells whether a font has a glyph. The plugin therefore decides by script. It looks at the characters of the translation, and if they belong to one of the scripts below and the layer's font family does not name that script, it moves the whole layer to the Noto family.
+
+| Characters in the translation | Font |
+| --- | --- |
+| Thai | Noto Sans Thai |
+| Devanagari (Hindi) | Noto Sans Devanagari |
+| Hebrew | Noto Sans Hebrew |
+| Arabic | Noto Sans Arabic |
+| Chinese, target `zh` | Noto Sans SC |
+| Chinese, target `zh-Hant` | Noto Sans TC |
+| Japanese | Noto Sans JP |
+| Korean | Noto Sans KR |
+
+- **Weight:** the plugin reads the families from `figma.listAvailableFontsAsync()` and takes the style closest in weight to the original, for example Semi Bold stays SemiBold, and Extra Bold becomes Bold if the family has no ExtraBold. Italic is dropped, because these families have no italic styles.
+- **Fonts that are kept:** a family whose name names the script, for example `IBM Plex Sans Arabic` or `Noto Serif JP`. A font that covers a script without saying so in its name (for example Rubik for Hebrew) is replaced.
+- **Family not available:** the layer keeps its font, and the results list the layer under its language with "Font kept: Noto Sans Thai is not available here."
+- The results show per language how many layers got a new font.
+
+### Improve
+
+**Improve** works on the copies the plugin made. When it localizes a frame, it stores the string key and the language on every translated text layer (plugin data). Improve reads these, finds the string in the LocIn file `figma/<document name>` and calls `POST /translate/improve` once per layer.
+
+- Layers with no stored translation are skipped and counted. Copies made by an older version of the plugin have no stored key: localize them again first.
+- If LocIn does not save a new text (for example because a placeholder is missing), the plugin shows LocIn's reason and goes on with the next layer.
+- On `403` (the free plan's daily limit), on missing credits or on a bad key, the plugin stops. Layers improved before that keep their new text.
+- Improve sets the new text and, if needed, the fallback font. It does not fit the box again; run **Localize selection** on the source frame to fit again.
 
 ## Develop
 
@@ -104,14 +141,16 @@ npm run build       # esbuild -> dist/code.js, dist/ui.html (script and CSS inli
 
 | Path | What it is |
 | --- | --- |
-| `src/code.ts` | Main thread: selection, fonts, measuring, copies, fitting |
-| `src/ui/` | Plugin window: `ui.ts`, `ui.html`, `ui.css`, `api.ts` (LocIn client), `pipeline.ts` (save, translate, poll) |
-| `src/shared/` | Pure logic with unit tests: `collect.ts`, `keys.ts`, `fit.ts`, `plan.ts`, `languages.ts` |
+| `src/code.ts` | Main thread: selection, fonts and font fallback, measuring, copies, fitting, applying improved text |
+| `src/ui/` | Plugin window: `ui.ts`, `ui.html`, `ui.css`, `api.ts` (LocIn client), `pipeline.ts` (save, translate, poll), `improve.ts` (improve stored translations) |
+| `src/shared/` | Pure logic with unit tests: `collect.ts`, `keys.ts`, `fit.ts`, `fonts.ts`, `plan.ts`, `languages.ts` |
 | `test/` | Vitest tests for `src/shared` and the UI's API client and pipeline |
 
 The tests use mocked node trees and a mocked API. They do not cover what happens inside Figma: text measuring, font loading, cloning and annotations. Test these by hand in the desktop app.
 
-## Publish to the Figma Community
+## Publishing
+
+How to publish the plugin to the Figma Community.
 
 Only a Figma account can publish, so the owner must submit the plugin. Figma reviews every new plugin before it is listed.
 
@@ -132,13 +171,16 @@ You need:
 
 Steps:
 
-1. In the Figma desktop app, select **Plugins → Development → Manage plugins in development**.
-2. Find **LocIn** and click **Publish**.
-3. If Figma gives the plugin a new ID, put that ID in `"id"` in `manifest.json`, then run `npm run build` and continue. `manifest.json` ships with the placeholder `locin-figma-dev`. Commit the real ID.
-4. Fill in the name, tagline, description, icon, cover image, tags and support contact. Choose whether to publish as yourself or for the LocIn organization.
-5. Answer the data security questions. The network access in the manifest is `https://api.locin.dev`, with the reason "Sends the text of the selected layers to the LocIn API to store and translate them."
-6. Click **Submit for review** (or **Publish**) and wait for Figma's review email.
-7. To publish an update later, repeat steps 1 and 2 and select **Publish new version**. Add release notes.
+1. Run `npm ci --ignore-scripts && npm run build` on the commit you want to publish.
+2. Open the **Figma desktop app** and a design file. Publishing does not work in the browser.
+3. Select **Plugins → Development → Import plugin from manifest…** and choose `manifest.json` in this folder. Skip this step if the plugin is already imported.
+4. Select **Plugins → Development → Manage plugins in development**, find **LocIn**, open its **⋯** menu and click **Publish**.
+5. Fill in the name, tagline, description, icon, cover image, tags and support contact. Choose whether to publish as yourself or for the LocIn organization.
+6. Answer the data security questions. The network access in the manifest is `https://api.locin.dev`, with the reason "Sends the text of the selected layers to the LocIn API to store and translate them."
+7. Click **Submit for review** (or **Publish**) and wait for Figma's review email.
+8. To publish an update later, build the new commit, repeat step 4 and select **Publish new version**. Add release notes.
+
+**About the plugin ID:** `"id"` in `manifest.json` is the placeholder `locin-figma-dev`. Leave it as it is before you publish. Figma assigns the real ID when the plugin is published. After that, put the ID that Figma shows into `manifest.json` and commit it, so that later versions update the same Community plugin.
 
 ## Privacy
 
@@ -151,7 +193,9 @@ When you click **Localize selection**, the plugin sends the following to LocIn (
 
 LocIn stores these as strings in the project you selected and translates them with its translation model (Google Gemini at the time of writing). The [LocIn privacy policy](https://locin.dev/privacy) applies.
 
-The plugin sends nothing else. It sends nothing until you click the button, and it has no analytics. The API key is stored on your computer with `figma.clientStorage`. It goes only to the LocIn API.
+When you click **Improve**, the plugin sends the ID of each selected layer's string, its language and the instruction you typed. LocIn rewrites the stored translation with the same model.
+
+The plugin sends nothing else. It sends nothing until you click one of the two buttons, and it has no analytics. The API key is stored on your computer with `figma.clientStorage`. It goes only to the LocIn API.
 
 ## Backend requirement
 

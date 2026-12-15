@@ -1,5 +1,6 @@
 /** The plugin window: settings, the Localize button, and the results. */
 import { LocinApi, describeError, type Project } from './api';
+import { improveTexts } from './improve';
 import { translateTexts } from './pipeline';
 import { figmaFileName } from '../shared/keys';
 import { LANGUAGES, languageName, normalizeLanguage, targetLanguages } from '../shared/languages';
@@ -27,6 +28,8 @@ const els = {
   targets: $('targets'),
   selection: $('selection'),
   localize: $<HTMLButtonElement>('localize'),
+  instruction: $<HTMLInputElement>('instruction'),
+  improve: $<HTMLButtonElement>('improve'),
   progress: $('progress'),
   error: $('error'),
   errorTitle: $('error-title'),
@@ -172,6 +175,7 @@ function updateButton(): void {
       : `${selection.roots} frame${selection.roots === 1 ? '' : 's'} · ${selection.texts} text layer${selection.texts === 1 ? '' : 's'}`;
   els.localize.disabled =
     busy || !settings.apiKey || !settings.projectId || targets.length === 0 || selection.texts === 0;
+  els.improve.disabled = busy || !settings.apiKey || !settings.projectId || selection.texts === 0;
   els.localize.textContent = busy
     ? 'Localizing…'
     : targets.length
@@ -217,7 +221,7 @@ async function localize(): Promise<void> {
     applied.warnings.forEach(addNote);
     if (applied.results.some((r) => r.counts.shrunk + r.counts.failed > 0)) {
       addNote(
-        'Shorter-version step skipped: the LocIn API has no per-string length limit yet, so text that does not fit goes straight to font shrinking.',
+        'Text that does not fit is shrunk, not shortened. For shorter text, select the layers in the copy, type "shorter" and click Improve.',
       );
     }
     renderResults(applied.results, {
@@ -227,6 +231,53 @@ async function localize(): Promise<void> {
       requested: result.requested,
     });
     setProgress('');
+  } catch (err) {
+    setProgress('');
+    showError(err);
+  } finally {
+    busy = false;
+    updateButton();
+  }
+}
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/** Rewrite the stored translations of the selected localized layers and put the new text into them. */
+async function improve(): Promise<void> {
+  if (busy || !settings.projectId) return;
+  busy = true;
+  clearMessages();
+  updateButton();
+  try {
+    setProgress('Reading the selection…');
+    const found = await request({ type: 'collect-improve' });
+    if (found.type === 'error') throw new Error(found.message);
+    if (found.type !== 'improvable') return;
+    if (found.items.length === 0) {
+      throw new Error('Select a localized copy (or text layers in one) that this plugin made. Layers localized by an older version must be localized again first.');
+    }
+    if (found.skipped) addNote(`${plural(found.skipped, 'text layer')} skipped: not in a copy this plugin made.`);
+
+    const result = await improveTexts(
+      { api: api(), onProgress: setProgress },
+      {
+        projectId: settings.projectId,
+        fileName: figmaFileName(documentName),
+        instruction: els.instruction.value,
+        items: found.items,
+      },
+    );
+    if (result.updates.length) {
+      const applied = await request({ type: 'apply-improved', items: result.updates });
+      if (applied.type === 'error') throw new Error(applied.message);
+      if (applied.type === 'improved') applied.warnings.forEach(addNote);
+    }
+    addNote(`Improved ${plural(result.updates.length, 'layer')}.`);
+    if (result.unchanged) addNote(`${plural(result.unchanged, 'translation')} kept as it was.`);
+    if (result.notStored) addNote(`${plural(result.notStored, 'layer')} skipped: no translation stored in this LocIn project. Localize first.`);
+    result.rejected.forEach(addNote);
+    setProgress('');
+    if (result.stopped) showError(result.stopped);
   } catch (err) {
     setProgress('');
     showError(err);
@@ -275,6 +326,8 @@ function renderResults(
       el('span', 'bad', `${r.counts.failed} don't fit`),
     );
     if (r.counts.missing) counts.append(el('span', undefined, `${r.counts.missing} missing`));
+    if (r.fonts.switched) counts.append(el('span', undefined, `${plural(r.fonts.switched, 'font')} switched`));
+    if (r.fonts.missing.length) box.open = true;
     head.append(cap, counts);
     box.append(head);
 
@@ -290,7 +343,17 @@ function renderResults(
       li.append(b);
       list.append(li);
     }
-    if (r.nodes.length) box.append(list);
+    for (const m of r.fonts.missing) {
+      const li = el('li');
+      const b = el('button', 'node missing');
+      b.type = 'button';
+      b.title = 'Select this layer';
+      b.append(el('span', 'k', m.key), el('span', 'r', `Font kept: ${m.family} is not available here.`));
+      b.addEventListener('click', () => send({ type: 'select-node', nodeId: m.nodeId }));
+      li.append(b);
+      list.append(li);
+    }
+    if (list.childElementCount) box.append(list);
     els.results.append(box);
   }
   els.results.hidden = false;
@@ -321,6 +384,8 @@ window.onmessage = (event: MessageEvent<{ pluginMessage?: ToUi }>) => {
       break;
     case 'collected':
     case 'applied':
+    case 'improvable':
+    case 'improved':
     case 'error':
       if (pending) {
         const p = pending;
@@ -360,5 +425,9 @@ els.source.addEventListener('change', () => {
   renderLanguages();
 });
 els.localize.addEventListener('click', () => void localize());
+els.improve.addEventListener('click', () => void improve());
+els.instruction.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') els.improve.click();
+});
 
 send({ type: 'ready' });

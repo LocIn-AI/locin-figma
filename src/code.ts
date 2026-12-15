@@ -4,11 +4,14 @@
  */
 import { collectTextNodes, nodeAtPath, type TextRef } from './shared/collect';
 import { fitText, lineCount, type AutoResize, type Box } from './shared/fit';
+import { closestStyle, fallbackFamily } from './shared/fonts';
 import { buildKeys } from './shared/keys';
 import { alignmentFor } from './shared/languages';
 import {
   DEFAULT_API_BASE,
   type CollectedText,
+  type ImprovableText,
+  type ImprovedText,
   type LanguageResult,
   type NodeResult,
   type SelectionSummary,
@@ -74,6 +77,12 @@ figma.ui.onmessage = async (msg: ToMain) => {
       case 'apply':
         await apply(msg.languages, msg.translations);
         break;
+      case 'collect-improve':
+        collectImprovable();
+        break;
+      case 'apply-improved':
+        await applyImproved(msg.items);
+        break;
       case 'select-node': {
         const node = await figma.getNodeByIdAsync(msg.nodeId);
         if (node && node.type !== 'DOCUMENT' && node.type !== 'PAGE') {
@@ -110,6 +119,42 @@ function summarize(): SelectionSummary {
 async function loadFonts(node: TextNode): Promise<void> {
   const fonts = node.getRangeAllFontNames(0, node.characters.length);
   await Promise.all(fonts.map((f) => figma.loadFontAsync(f)));
+}
+
+/** Families and their styles in this Figma; read again on every run, fonts can be installed in between. */
+let fontIndex: Map<string, string[]> | null = null;
+
+async function stylesOf(family: string): Promise<string[]> {
+  if (!fontIndex) {
+    fontIndex = new Map();
+    for (const f of await figma.listAvailableFontsAsync()) {
+      const styles = fontIndex.get(f.fontName.family);
+      if (styles) styles.push(f.fontName.style);
+      else fontIndex.set(f.fontName.family, [f.fontName.style]);
+    }
+  }
+  return fontIndex.get(family) ?? [];
+}
+
+/**
+ * Moves the whole layer to the Noto family for the text's script when its font
+ * does not cover it, at the closest weight. Reports the family it switched to,
+ * or the one it needed and did not find (the font is kept then).
+ */
+async function useFallbackFont(
+  node: TextNode,
+  text: string,
+  language: string,
+  current: FontName,
+): Promise<{ switched?: string; missing?: string }> {
+  const family = fallbackFamily(text, language, current.family);
+  if (!family) return {};
+  const style = closestStyle(current.style, await stylesOf(family));
+  if (!style) return { missing: family };
+  const font: FontName = { family, style };
+  await figma.loadFontAsync(font);
+  node.fontName = font;
+  return { switched: family };
 }
 
 const firstFontName = (n: TextNode): FontName =>
@@ -243,6 +288,7 @@ async function apply(languages: string[], translations: TranslationTable): Promi
     post({ type: 'error', message: 'Nothing collected. Localize the selection again.' });
     return;
   }
+  fontIndex = null;
   const warnings: string[] = [];
   const roots = [...new Set(collected.map((c) => c.root))].filter((r) => !r.removed);
   const results: LanguageResult[] = [];
@@ -253,6 +299,7 @@ async function apply(languages: string[], translations: TranslationTable): Promi
       frames: [],
       counts: { fit: 0, shrunk: 0, failed: 0, missing: 0 },
       nodes: [],
+      fonts: { switched: 0, missing: [] },
     };
     for (const root of roots) {
       const copy = duplicate(root, language, slotIndex + 1);
@@ -278,6 +325,12 @@ async function apply(languages: string[], translations: TranslationTable): Promi
           target.setRangeFontName(0, target.characters.length, item.fontName);
           target.setRangeFontSize(0, target.characters.length, item.fontSize);
         }
+        // Remembered on the layer so Improve can find its LocIn string later.
+        target.setPluginData('locin:key', item.key);
+        target.setPluginData('locin:lang', language);
+        const font = await useFallbackFont(target, text, language, item.fontName);
+        if (font.switched) result.fonts.switched += 1;
+        if (font.missing) result.fonts.missing.push({ nodeId: target.id, key: item.key, family: font.missing });
         const align = alignmentFor(language, item.align);
         if (align !== target.textAlignHorizontal) target.textAlignHorizontal = align;
 
@@ -312,4 +365,45 @@ async function apply(languages: string[], translations: TranslationTable): Promi
     failed ? `Localized into ${languages.length} language(s); ${failed} layer(s) do not fit.` : `Localized into ${languages.length} language(s).`,
   );
   post({ type: 'applied', results, warnings });
+}
+
+/** Translated text layers in the selection: layers of copies this plugin made, found by what apply() stored on them. */
+function collectImprovable(): void {
+  const texts: TextNode[] = [];
+  for (const n of figma.currentPage.selection) {
+    if (n.type === 'TEXT') texts.push(n);
+    else if ('findAllWithCriteria' in n) texts.push(...n.findAllWithCriteria({ types: ['TEXT'] }));
+  }
+  const items: ImprovableText[] = [];
+  for (const node of new Set(texts)) {
+    const key = node.getPluginData('locin:key');
+    const language = node.getPluginData('locin:lang');
+    if (key && language && node.characters.trim()) items.push({ nodeId: node.id, key, language, text: node.characters });
+  }
+  post({ type: 'improvable', items, skipped: new Set(texts).size - items.length });
+}
+
+// ponytail: sets the new text and font only; it does not fit the box again. Run Localize to re-fit.
+async function applyImproved(items: ImprovedText[]): Promise<void> {
+  fontIndex = null;
+  const warnings: string[] = [];
+  let updated = 0;
+  for (const item of items) {
+    const node = await figma.getNodeByIdAsync(item.nodeId);
+    if (!node || node.type !== 'TEXT') {
+      warnings.push('A layer was removed before its improved text arrived; skipped.');
+      continue;
+    }
+    if (node.hasMissingFont) {
+      warnings.push(`"${node.name}" uses a font that is not available here; skipped.`);
+      continue;
+    }
+    await loadFonts(node);
+    node.characters = item.text;
+    const font = await useFallbackFont(node, item.text, node.getPluginData('locin:lang'), firstFontName(node));
+    if (font.missing) warnings.push(`"${node.name}" needs ${font.missing}, which is not available here; its font is kept.`);
+    updated += 1;
+  }
+  figma.notify(`Improved ${updated} layer(s).`);
+  post({ type: 'improved', updated, warnings });
 }
