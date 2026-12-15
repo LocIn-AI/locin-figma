@@ -37,7 +37,7 @@ Select one or more frames and pick the languages. The plugin then does five thin
 ## Use it
 
 1. Paste the API key and click **Save**. The key is stored on your computer with `figma.clientStorage`. It is never written into the Figma file.
-2. Select a project, a source language and one or more target languages. The plugin supports these 13 languages: `en tr es fr de it pt ja ko zh ar ru nl`.
+2. Select a project, a source language and one or more target languages. The plugin supports these 30 languages: `en tr es fr de it pt ja ko zh zh-Hant ar ru nl pl sv da nb fi cs uk el ro hu he hi id th vi ms`.
 3. Select frames on the canvas and click **Localize selection**.
 4. Read the results. For each language, the list shows how many layers fit, how many were shrunk and how many do not fit. Click a row to select that layer on the canvas.
 
