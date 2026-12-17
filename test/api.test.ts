@@ -12,6 +12,8 @@ describe('LocinApi', () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('https://api.locin.dev/api/v1/projects');
     expect((init.headers as Record<string, string>)['X-API-Key']).toBe('lk_test');
+    expect(init.credentials).toBe('omit');
+    expect(init.redirect).toBe('error');
   });
 
   it('pages through strings of a file', async () => {

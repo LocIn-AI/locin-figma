@@ -140,6 +140,8 @@ export class LocinApi implements LocinApiLike {
       try {
         res = await this.fetchImpl(this.base + path, {
           method,
+          credentials: 'omit',
+          redirect: 'error',
           headers: {
             'X-API-Key': this.apiKey,
             Accept: 'application/json',
@@ -151,7 +153,7 @@ export class LocinApi implements LocinApiLike {
         throw new LocinApiError(
           'network',
           0,
-          'The request did not get an answer. Check your connection; if it persists, LocIn may not accept requests from Figma yet (CORS).',
+          'Could not reach api.locin.dev. Check your connection or ask your network administrator about CORS restrictions.',
         );
       }
       if (res.status === 429 && attempt < waits.length) {

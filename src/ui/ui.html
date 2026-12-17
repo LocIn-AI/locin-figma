@@ -21,11 +21,6 @@
     <p class="hint">Create one in LocIn under Settings → Developer with the scopes
       <code>projects:read</code> <code>projects:write</code> <code>translate</code> <code>jobs:read</code>.
       It is stored on this computer only.</p>
-    <details class="advanced">
-      <summary>API address</summary>
-      <input id="api-base" type="url" spellcheck="false" />
-      <p class="hint">Leave it at https://api.locin.dev. http://localhost:3000 works in development builds.</p>
-    </details>
   </section>
 
   <section class="block">
@@ -48,6 +43,7 @@
   </section>
 
   <section class="block action">
+    <p class="hint">Localizing sends selected text, layer names, layout details and the file name to LocIn. Your plan’s usage limits apply.</p>
     <p id="selection" class="muted">Select one or more frames.</p>
     <button id="localize" class="primary" disabled>Localize selection</button>
     <div class="row improve">
