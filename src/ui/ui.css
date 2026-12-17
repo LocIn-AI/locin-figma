@@ -51,7 +51,7 @@ input, select {
   font: inherit; outline: none;
 }
 input:focus, select:focus { border-color: var(--teal); }
-input#api-key, input#api-base { font-family: var(--mono); font-size: 11px; }
+input#api-key { font-family: var(--mono); font-size: 11px; }
 select:disabled { color: var(--muted); }
 
 button { font: inherit; cursor: pointer; border-radius: 6px; }
@@ -66,9 +66,6 @@ button:focus-visible, .keycap:focus-visible, summary:focus-visible { outline: 2p
   background: var(--teal); color: #fff; font-weight: 600;
 }
 .primary:hover:not(:disabled) { background: var(--teal-hi); }
-
-.advanced { margin-top: 8px; }
-.advanced summary { color: var(--muted); font-size: 11px; cursor: pointer; margin-bottom: 6px; }
 
 .langs { display: flex; gap: 8px; align-items: flex-start; }
 .langs select { width: 80px; flex: none; font-family: var(--mono); }
@@ -85,6 +82,7 @@ button:focus-visible, .keycap:focus-visible, summary:focus-visible { outline: 2p
 .keycap:disabled { opacity: 0.3; }
 .keycap.static { display: inline-grid; place-items: center; cursor: default; color: var(--text); }
 
+.action .hint { margin: 0 0 10px; }
 .action #selection { margin: 0 0 8px; }
 .action .improve { margin-top: 8px; }
 .action .improve input { flex: 1; min-width: 0; }
@@ -107,7 +105,7 @@ button:focus-visible, .keycap:focus-visible, summary:focus-visible { outline: 2p
 .lang { border: 1px solid var(--line); border-radius: 6px; margin-bottom: 6px; background: var(--panel); }
 .lang > summary { display: flex; align-items: center; gap: 8px; padding: 7px 10px; cursor: pointer; list-style: none; }
 .lang > summary::-webkit-details-marker { display: none; }
-.counts { display: flex; gap: 10px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.counts { display: flex; flex-wrap: wrap; gap: 4px 10px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .counts .ok { color: var(--teal-hi); }
 .counts .shrunk { color: var(--amber); }
 .counts .bad { color: var(--red); }

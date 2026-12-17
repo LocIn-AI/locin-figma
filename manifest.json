@@ -8,7 +8,6 @@
   "documentAccess": "dynamic-page",
   "networkAccess": {
     "allowedDomains": ["https://api.locin.dev"],
-    "devAllowedDomains": ["http://localhost:3000"],
-    "reasoning": "Sends the text of the selected layers to the LocIn API to store and translate them."
+    "reasoning": "Lists your LocIn projects, saves selected text and layout context, and requests translations or rewrites."
   }
 }

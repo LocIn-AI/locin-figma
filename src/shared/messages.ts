@@ -6,8 +6,6 @@ export const DEFAULT_API_BASE = 'https://api.locin.dev';
 
 export interface Settings {
   apiKey: string;
-  /** Origin only; the plugin adds /api/v1. */
-  apiBase: string;
   projectId: number | null;
   sourceLanguage: string;
   languages: string[];

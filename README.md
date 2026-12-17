@@ -23,18 +23,18 @@ Two more things help with the result:
 
 - You need a LocIn account and a project you can edit.
 - You need an API key. In LocIn, go to **Settings → Developer** and create a key with these scopes: `projects:read`, `projects:write`, `translate`, `jobs:read`.
-- **The LocIn API must accept requests from Figma.** Figma sends plugin requests from a sandboxed iframe with `Origin: null`. On 2026-12-14, `https://api.locin.dev` answered such requests with a CORS error (HTTP 500). Until the backend allows them, the plugin can only reach a local backend that runs with `NODE_ENV=development`. Set the API address under **API address** to `http://localhost:3000`. See [Backend requirement](#backend-requirement).
+- The plugin connects only to `https://api.locin.dev`. The production API accepts API-key requests from Figma's sandbox (`Origin: null`), without cookies.
 
 ## Install in development
 
-1. Build the plugin:
+1. Unzip the **LocIn-Figma-Desktop.zip** asset from the [GitHub releases](https://github.com/LocIn-AI/locin-figma/releases), or build it from source:
    ```sh
-   npm install
+   npm ci
    npm run build        # writes dist/code.js and dist/ui.html
    ```
 2. Open the **Figma desktop app**. Development plugins cannot be imported in the browser.
 3. Open a design file. In the main menu, select **Plugins → Development → Import plugin from manifest…**.
-4. Select `manifest.json` in this folder.
+4. Select `manifest.json` in the extracted folder or source checkout. Keep `dist/` beside it.
 5. Start the plugin from **Plugins → Development → LocIn**.
 
 `npm run watch` rebuilds when you change a file. To see the changes, close the plugin and open it again.
@@ -150,37 +150,11 @@ The tests use mocked node trees and a mocked API. They do not cover what happens
 
 ## Publishing
 
-How to publish the plugin to the Figma Community.
-
-Only a Figma account can publish, so the owner must submit the plugin. Figma reviews every new plugin before it is listed.
-
-You need:
-
-- A Figma account with two-factor authentication turned on. Figma requires it for publishing.
-- The plugin imported in development in the desktop app (see above), built from the commit you want to publish.
-- The backend change in [Backend requirement](#backend-requirement), deployed. Without it, the plugin cannot reach `api.locin.dev`, and the review will fail.
-- These assets:
-  - **Icon:** 128 × 128 px, PNG.
-  - **Cover image:** 1920 × 960 px, PNG or JPG.
-  - **Name:** `LocIn`, and a one-line **tagline**, for example "Translate your designs and check that the text still fits".
-  - **Description:** what the plugin does, what it needs (a LocIn account and an API key with the four scopes), that credits apply, and the privacy note below.
-  - **Tags**, for example `localization`, `translation`, `i18n`, `text`, `copy`.
-  - **Support contact:** an email address or URL.
-  - Optional: carousel images or a short video of a frame becoming `— de` and `— ar`.
-  - **Data security answers:** Figma asks what data the plugin sends and where. See the privacy note below.
-
-Steps:
-
-1. Run `npm ci --ignore-scripts && npm run build` on the commit you want to publish.
-2. Open the **Figma desktop app** and a design file. Publishing does not work in the browser.
-3. Select **Plugins → Development → Import plugin from manifest…** and choose `manifest.json` in this folder. Skip this step if the plugin is already imported.
-4. Select **Plugins → Development → Manage plugins in development**, find **LocIn**, open its **⋯** menu and click **Publish**.
-5. Fill in the name, tagline, description, icon, cover image, tags and support contact. Choose whether to publish as yourself or for the LocIn organization.
-6. Answer the data security questions. The network access in the manifest is `https://api.locin.dev`, with the reason "Sends the text of the selected layers to the LocIn API to store and translate them."
-7. Click **Submit for review** (or **Publish**) and wait for Figma's review email.
-8. To publish an update later, build the new commit, repeat step 4 and select **Publish new version**. Add release notes.
-
-**About the plugin ID:** `"id"` in `manifest.json` is the placeholder `locin-figma-dev`. Leave it as it is before you publish. Figma assigns the real ID when the plugin is published. After that, put the ID that Figma shows into `manifest.json` and commit it, so that later versions update the same Community plugin.
+1. Enable two-factor authentication on the publisher account. Build, import and test the plugin in Figma Desktop as described above.
+2. Choose **Plugins → Manage plugins → LocIn → ⋯ → Publish**. Use the [listing copy and images](docs/community/listing.md). Figma recommends a 128 × 128 icon and a 1920 × 1080 thumbnail.
+3. Pick **Community** and the publishing profile. Confirm the restricted network access matches the privacy details below. Click **Publish** and confirm the **In review** badge. Only **Published** means the plugin is listed.
+4. Save the [ID assigned by Figma](https://developers.figma.com/docs/plugins/manifest/#id-string) in `manifest.json` in place of the first-import placeholder `locin-figma-dev`. Figma can issue an ID at publication or via **Create new plugin**. Reuse the same ID for every update.
+5. After approval, add the Community link here and on locin.dev. Track the [first release](https://github.com/LocIn-AI/locin-figma/issues/4) and follow [Figma's publishing guide](https://help.figma.com/hc/en-us/articles/360042293394-Publish-a-plugin-to-the-Figma-Community).
 
 ## Privacy
 
@@ -195,24 +169,7 @@ LocIn stores these as strings in the project you selected and translates them wi
 
 When you click **Improve**, the plugin sends the ID of each selected layer's string, its language and the instruction you typed. LocIn rewrites the stored translation with the same model.
 
-The plugin sends nothing else. It sends nothing until you click one of the two buttons, and it has no analytics. The API key is stored on your computer with `figma.clientStorage`. It goes only to the LocIn API.
-
-## Backend requirement
-
-Figma runs plugin network requests in an iframe whose origin is `null`. The LocIn backend (`apps/backend/src/main.ts`) only allows origins in `ALLOWED_ORIGINS`. It returns an error for `Origin: null`, so the browser blocks the response.
-
-The safe fix is to allow `Origin: null` **without credentials**. API-key requests do not use cookies, and allowing credentials for a `null` origin would let any sandboxed page send the user's cookies. One way is a per-request options delegate:
-
-```ts
-app.enableCors((req, cb) => {
-  const origin = req.header('Origin');
-  if (origin === 'null') {
-    // Figma plugins (sandboxed iframes): API key only, no cookies.
-    return cb(null, { origin: 'null', credentials: false, allowedHeaders: ['X-API-Key', 'Content-Type', 'Accept'] });
-  }
-  cb(null, { origin: /* the existing whitelist check */, credentials: true, optionsSuccessStatus: 200, exposedHeaders: ['Content-Disposition'] });
-});
-```
+When you save a key, reopen the plugin with a saved key, or click **Reload**, LocIn loads your project list. The key is stored on this computer with `figma.clientStorage` and sent only to the LocIn API. Requests omit cookies and reject redirects. Clear the key field and click **Save** to remove the local key. Revoke it in LocIn under **Settings → Developer** to disable it everywhere. The plugin has no analytics.
 
 ## License
 

@@ -27,7 +27,6 @@ const RED: SolidPaint = { type: 'SOLID', color: { r: 0.89, g: 0.26, b: 0.24 } };
 
 const DEFAULT_SETTINGS: Settings = {
   apiKey: '',
-  apiBase: DEFAULT_API_BASE,
   projectId: null,
   sourceLanguage: 'en',
   languages: ['de', 'fr', 'es'],
@@ -59,10 +58,12 @@ figma.ui.onmessage = async (msg: ToMain) => {
   try {
     switch (msg.type) {
       case 'ready': {
-        const saved = (await figma.clientStorage.getAsync(SETTINGS_KEY)) as Partial<Settings> | undefined;
+        const saved = (await figma.clientStorage.getAsync(SETTINGS_KEY)) as (Partial<Settings> & { apiBase?: string }) | undefined;
+        // Never send a key saved for a development server to production.
+        const { apiBase, ...settings } = saved ?? {};
         post({
           type: 'init',
-          settings: { ...DEFAULT_SETTINGS, ...saved },
+          settings: apiBase && apiBase !== DEFAULT_API_BASE ? DEFAULT_SETTINGS : { ...DEFAULT_SETTINGS, ...settings },
           documentName: figma.root.name,
           selection: summarize(),
         });

@@ -21,7 +21,6 @@ const els = {
   docName: $('doc-name'),
   apiKey: $<HTMLInputElement>('api-key'),
   saveKey: $<HTMLButtonElement>('save-key'),
-  apiBase: $<HTMLInputElement>('api-base'),
   project: $<HTMLSelectElement>('project'),
   reload: $<HTMLButtonElement>('reload-projects'),
   source: $<HTMLSelectElement>('source'),
@@ -40,7 +39,6 @@ const els = {
 
 let settings: Settings = {
   apiKey: '',
-  apiBase: DEFAULT_API_BASE,
   projectId: null,
   sourceLanguage: 'en',
   languages: [],
@@ -61,18 +59,12 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return node;
 }
 
-/** Only LocIn's own API, or a local backend while developing. */
-function safeApiBase(value: string): string {
-  const v = value.trim().replace(/\/+$/, '');
-  return /^https:\/\/api\.locin\.dev$|^http:\/\/localhost(:\d+)?$/.test(v) ? v : DEFAULT_API_BASE;
-}
-
 function save(): void {
   send({ type: 'save-settings', settings });
 }
 
 function api(): LocinApi {
-  return new LocinApi(settings.apiBase, settings.apiKey);
+  return new LocinApi(DEFAULT_API_BASE, settings.apiKey);
 }
 
 function showError(err: unknown): void {
@@ -128,14 +120,11 @@ function renderLanguages(): void {
 }
 
 function renderProjects(): void {
-  if (!settings.apiKey) {
-    els.project.replaceChildren(el('option', undefined, 'Save an API key first'));
+  if (!settings.apiKey || projects.length === 0) {
+    settings.projectId = null;
+    els.project.replaceChildren(el('option', undefined, settings.apiKey ? 'No projects. Create one in LocIn.' : 'Save an API key first'));
     els.project.disabled = true;
-    return;
-  }
-  if (projects.length === 0) {
-    els.project.replaceChildren(el('option', undefined, 'No projects. Create one in LocIn.'));
-    els.project.disabled = true;
+    updateButton();
     return;
   }
   els.project.disabled = false;
@@ -154,13 +143,18 @@ function renderProjects(): void {
 }
 
 async function loadProjects(): Promise<void> {
+  els.localize.disabled = els.improve.disabled = true;
   if (!settings.apiKey) return renderProjects();
+  const key = settings.apiKey;
   els.project.disabled = true;
   els.project.replaceChildren(el('option', undefined, 'Loading projects…'));
   try {
-    projects = await api().listProjects();
+    const rows = await api().listProjects();
+    if (settings.apiKey !== key) return;
+    projects = rows;
     els.error.hidden = true;
   } catch (err) {
+    if (settings.apiKey !== key) return;
     projects = [];
     showError(err);
   }
@@ -173,9 +167,9 @@ function updateButton(): void {
     selection.roots === 0
       ? 'Select one or more frames.'
       : `${selection.roots} frame${selection.roots === 1 ? '' : 's'} · ${selection.texts} text layer${selection.texts === 1 ? '' : 's'}`;
-  els.localize.disabled =
-    busy || !settings.apiKey || !settings.projectId || targets.length === 0 || selection.texts === 0;
-  els.improve.disabled = busy || !settings.apiKey || !settings.projectId || selection.texts === 0;
+  const disabled = busy || els.project.disabled || !settings.apiKey || !settings.projectId || selection.texts === 0;
+  els.localize.disabled = disabled || targets.length === 0;
+  els.improve.disabled = disabled;
   els.localize.textContent = busy
     ? 'Localizing…'
     : targets.length
@@ -323,7 +317,7 @@ function renderResults(
     counts.append(
       el('span', 'ok', `${r.counts.fit} fit`),
       el('span', 'shrunk', `${r.counts.shrunk} shrunk`),
-      el('span', 'bad', `${r.counts.failed} don't fit`),
+      el('span', 'bad', `${r.counts.failed} ${r.counts.failed === 1 ? "doesn't" : "don't"} fit`),
     );
     if (r.counts.missing) counts.append(el('span', undefined, `${r.counts.missing} missing`));
     if (r.fonts.switched) counts.append(el('span', undefined, `${plural(r.fonts.switched, 'font')} switched`));
@@ -364,14 +358,13 @@ window.onmessage = (event: MessageEvent<{ pluginMessage?: ToUi }>) => {
   if (!msg) return;
   switch (msg.type) {
     case 'init':
-      settings = { ...msg.settings, apiBase: safeApiBase(msg.settings.apiBase) };
+      settings = msg.settings;
       settings.sourceLanguage = normalizeLanguage(settings.sourceLanguage) ?? 'en';
       documentName = msg.documentName;
       selection = msg.selection;
       els.docName.textContent = figmaFileName(documentName);
       els.docName.title = 'LocIn file for this Figma document';
       els.apiKey.value = settings.apiKey;
-      els.apiBase.value = settings.apiBase;
       renderLanguages();
       void loadProjects();
       break;
@@ -404,9 +397,8 @@ els.saveKey.addEventListener('click', () => {
     showError(new Error('LocIn API keys start with "lk_".'));
     return;
   }
+  if (key !== settings.apiKey) settings.projectId = null;
   settings.apiKey = key;
-  settings.apiBase = safeApiBase(els.apiBase.value);
-  els.apiBase.value = settings.apiBase;
   save();
   void loadProjects();
 });
